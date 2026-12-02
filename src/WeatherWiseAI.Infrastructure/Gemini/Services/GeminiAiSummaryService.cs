@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Text.Json;
+using WeatherWiseAI.Application.AI.PromptBuilders;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -33,7 +33,7 @@ public class GeminiAiSummaryService : IAiSummaryService
     {
         try
         {
-            var prompt = $"Current Weather:\nLocation: {request.Location}\nTemperature: {request.Temperature}\nCondition: {request.Condition}\nHumidity: {request.Humidity}\nWind: {request.Wind}\nUV Index: {request.UvIndex}\n\nProvide a brief weather summary, clothing recommendation, and outdoor activity suggestion. You MUST return ONLY a raw, valid JSON object without any markdown formatting or extra text. Format exactly like this: {{\"summary\": \"...\", \"clothing\": \"...\", \"activity\": \"...\"}}";
+            var prompt = AnalystPrompt.Build(request);
 
             var geminiRequest = new GeminiRequest
             {
@@ -50,7 +50,7 @@ public class GeminiAiSummaryService : IAiSummaryService
                 GenerationConfig = new GeminiGenerationConfig
                 {
                     Temperature = 0.7,
-                    MaxOutputTokens = 2048,
+                    MaxOutputTokens = 8192,
                     ResponseMimeType = "application/json"
                 }
             };
@@ -63,7 +63,9 @@ public class GeminiAiSummaryService : IAiSummaryService
             response.EnsureSuccessStatusCode();
 
             var geminiResponse = await response.Content.ReadFromJsonAsync<GeminiResponse>(cancellationToken: cancellationToken);
-            var textResult = geminiResponse?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
+            var candidate = geminiResponse?.Candidates?.FirstOrDefault();
+            if (candidate?.FinishReason == "MAX_TOKENS") return IncompleteResponse();
+            var textResult = string.Concat(candidate?.Content?.Parts?.Select(part => part.Text) ?? []);
 
             if (string.IsNullOrEmpty(textResult))
             {
@@ -86,7 +88,15 @@ public class GeminiAiSummaryService : IAiSummaryService
             }
             textResult = textResult.Trim();
 
-            var resultObj = JsonSerializer.Deserialize<AiSummaryResponse>(textResult, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            AiSummaryResponse? resultObj;
+            try
+            {
+                resultObj = AnalystResponseParser.Parse(textResult);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return IncompleteResponse();
+            }
             if (resultObj == null || string.IsNullOrWhiteSpace(resultObj.Summary) ||
                 string.IsNullOrWhiteSpace(resultObj.Clothing) || string.IsNullOrWhiteSpace(resultObj.Activity))
             {
@@ -104,5 +114,14 @@ public class GeminiAiSummaryService : IAiSummaryService
             _logger.LogError(ex, "Error generating AI summary from Gemini.");
             return Result<AiSummaryResponse>.Failure(new ApiError { Message = "An error occurred while communicating with the AI service." });
         }
+    }
+    private Result<AiSummaryResponse> IncompleteResponse()
+    {
+        _logger.LogWarning("Gemini returned incomplete or invalid recommendation JSON.");
+        return Result<AiSummaryResponse>.Failure(new ApiError
+        {
+            Code = "INCOMPLETE_AI_RESPONSE",
+            Message = "The AI returned an incomplete insight. Please try again."
+        });
     }
 }
