@@ -10,7 +10,7 @@ Local base URL `https://localhost:7008/api/v1`. Controllers use fixed route pref
 | GET `/Weather/astronomy` | `latitude`, `longitude`, optional `date` (default UTC current date/time) | Date, coordinates, sunrise, sunset, solar noon, daylight and sunshine durations, lunar phase, illumination and nullable rise/set times |
 | GET `/Location/search` | `query`, `count` (default 10), `language` (default en) | List of locations, possibly empty |
 | GET `/Location/reverse` | `latitude`, `longitude`, `language` (default en) | Location with a coordinate fallback if lookup fails. Reverse results use GMT as a placeholder timezone |
-| POST `/AiSummary` | JSON with six string fields shown below | Plain `summary`, `clothing`, `activity` object |
+| POST `/AiSummary` | Six strings shown below, optional `feelsLike` (temperature with unit) and `aqi` (European AQI number) | Plain `summary`, `clothing`, `activity` strings and optional `details` |
 
 Send latitude from -90 to 90 and longitude from -180 to 180. The weather DTOs default to `Metric` (°C, km/h), with `Imperial` (°F, mph) available. Visibility remains in metres. Current UV and precipitation chance map from daily maximum values, and AQI is European. Weather requests fall back to provider timezone `auto`. The weather DTOs accept `language`, but the services do not use it to localize descriptions. Conditions have `code`, `description` and `providerCode`. Location fields include `id`, `name`, `latitude`, `longitude`, `country`, `region` and `timezone`.
 
@@ -44,5 +44,7 @@ Submit the six-field JSON example above to `POST /api/v1/AiSummary` using the De
 ```json
 {"summary":"Rain is likely.","clothing":"Bring a raincoat.","activity":"Choose an indoor activity."}
 ```
+
+`details.outfit` contains `{category, name, reason}` entries. The API returns a structured outfit only with upper and lower coverage (or a full-body garment) and footwear. `details.clothingTips` contains up to two strings. `details.activities` contains `{name, reason, setting, timing?, indoorAlternative?}` entries. Sections can be empty independently. Clients can always read the original prose.
 
 The route prefix fixes the public version at v1. A change to wrapping, units, field names or enforcement of previously inactive validation needs a compatibility review with the browser client. Search count and forecast hours limit individual results. There is no cursor or next-page contract.

@@ -11,6 +11,9 @@ public class GeminiResponse
 
 public class GeminiCandidate
 {
+    [JsonPropertyName("finishReason")]
+    public string? FinishReason { get; set; }
+
     [JsonPropertyName("content")]
     public GeminiContent Content { get; set; } = new();
 }

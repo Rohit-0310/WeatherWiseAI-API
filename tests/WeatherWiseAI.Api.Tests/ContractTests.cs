@@ -90,6 +90,15 @@ public class ContractTests : IDisposable
     }
 
     [Fact]
+    public async Task TruncatedCandidateReturnsActionableError()
+    {
+        var response = await client.PostAsJsonAsync("/api/v1/AiSummary", new { location = "Truncated" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("INCOMPLETE_AI_RESPONSE", result.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    [Fact]
     public void ProviderMappingsHandlePartialSeriesAndMissingAqi()
     {
         using var scope = factory.Services.CreateScope();
@@ -129,6 +138,9 @@ internal sealed class GeminiFixture : HttpMessageHandler
         Assert.True(request.Headers.Contains("x-goog-api-key"));
         var input = await request.Content!.ReadAsStringAsync(token);
         if (input.Contains("Provider unavailable")) return new(HttpStatusCode.ServiceUnavailable);
+        if (input.Contains("Truncated")) return new(HttpStatusCode.OK) { Content = JsonContent.Create(new {
+            candidates = new[] { new { finishReason = "MAX_TOKENS", content = new { parts = new[] { new { text = "{\"summary\":\"" } } } } }
+        }) };
         string text = input.Contains("Incomplete") ? "{}" : JsonSerializer.Serialize(new {
             summary = "Rain", clothing = "Coat", activity = "Read"
         });
